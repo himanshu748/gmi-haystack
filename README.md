@@ -78,10 +78,12 @@ from haystack.document_stores.in_memory import InMemoryDocumentStore
 from haystack_integrations.components.generators.gmicloud import GMICloudChatGenerator
 
 store = InMemoryDocumentStore()
-store.write_documents([
-    Document(content="GMI Cloud serves open models through an OpenAI-compatible API."),
-    Document(content="Haystack is an open source framework for building LLM applications."),
-])
+store.write_documents(
+    [
+        Document(content="GMI Cloud serves open models through an OpenAI-compatible API."),
+        Document(content="Haystack is an open source framework for building LLM applications."),
+    ]
+)
 
 template = [
     ChatMessage.from_user(
