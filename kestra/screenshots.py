@@ -18,7 +18,6 @@ chat_id = ids.get("chat")
 notes_id = ids.get("notes")
 pages = [
     ("01-chat-outputs", f"/ui/main/executions/company.ai/chat_completion_gmi_cloud/{chat_id}/outputs"),
-    ("02-notes-topology", "/ui/main/flows/edit/company.ai/gmi-cloud-release-notes-from-merged-prs/topology"),
     ("03-notes-gantt", f"/ui/main/executions/company.ai/gmi-cloud-release-notes-from-merged-prs/{notes_id}/gantt"),
     ("04-notes-logs", f"/ui/main/executions/company.ai/gmi-cloud-release-notes-from-merged-prs/{notes_id}/logs"),
     ("05-notes-overview", f"/ui/main/executions/company.ai/gmi-cloud-release-notes-from-merged-prs/{notes_id}/overview"),
@@ -45,6 +44,26 @@ with sync_playwright() as p:
             print("ok", name, page.url)
         except Exception as e:  # noqa: BLE001
             print("failed", name, path, e)
+    # Topology: open the flow editor and switch its panel to Topology.
+    try:
+        page.goto(BASE + "/ui/main/flows/edit/company.ai/gmi-cloud-release-notes-from-merged-prs/edit", wait_until="networkidle")
+        page.get_by_text("Topology", exact=True).first.click()
+        page.wait_for_timeout(2500)
+        page.screenshot(path=os.path.join(OUT, "02-notes-topology.png"))
+        print("ok 02-notes-topology")
+    except Exception as e:  # noqa: BLE001
+        print("failed 02-notes-topology", e)
+    # Chat output: open the Input/Output tab and select the chat_completion task output.
+    try:
+        page.goto(BASE + f"/ui/main/executions/company.ai/chat_completion_gmi_cloud/{chat_id}/outputs", wait_until="networkidle")
+        page.get_by_text("chat_completion").first.click()
+        page.wait_for_timeout(1000)
+        page.get_by_text("textOutput").first.click()
+        page.wait_for_timeout(1500)
+        page.screenshot(path=os.path.join(OUT, "01b-chat-text-output.png"))
+        print("ok 01b-chat-text-output")
+    except Exception as e:  # noqa: BLE001
+        print("failed 01b-chat-text-output", e)
     # The execute form, opened from the flow page.
     try:
         page.goto(BASE + "/ui/main/flows/edit/company.ai/gmi-cloud-release-notes-from-merged-prs/overview", wait_until="networkidle")
