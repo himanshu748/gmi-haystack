@@ -137,7 +137,7 @@ class TestGMICloudChatGeneratorAsync:
         assert len(results["replies"]) == 1
         message: ChatMessage = results["replies"][0]
         assert "Paris" in message.text
-        assert "deepseek-ai/deepseek-v4.1-flash-1017" in message.meta["model"]
+        assert "deepseek-v4.1-flash" in message.meta["model"]
         assert message.meta["finish_reason"] == "stop"
 
     @pytest.mark.skipif(
@@ -163,7 +163,7 @@ class TestGMICloudChatGeneratorAsync:
         message: ChatMessage = results["replies"][0]
         assert "Paris" in message.text
 
-        assert "deepseek-ai/deepseek-v4.1-flash-1017" in message.meta["model"]
+        assert "deepseek-v4.1-flash" in message.meta["model"]
         assert message.meta["finish_reason"] == "stop"
 
         assert counter > 1

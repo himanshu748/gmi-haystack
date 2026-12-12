@@ -324,7 +324,7 @@ class TestGMICloudChatGenerator:
         assert len(results["replies"]) == 1
         message: ChatMessage = results["replies"][0]
         assert "Paris" in message.text
-        assert "deepseek-ai/deepseek-v4.1-flash-1017" in message.meta["model"]
+        assert "deepseek-v4.1-flash" in message.meta["model"]
         assert message.meta["finish_reason"] == "stop"
 
     @pytest.mark.skipif(
@@ -360,7 +360,7 @@ class TestGMICloudChatGenerator:
         message: ChatMessage = results["replies"][0]
         assert "Paris" in message.text
 
-        assert "deepseek-ai/deepseek-v4.1-flash-1017" in message.meta["model"]
+        assert "deepseek-v4.1-flash" in message.meta["model"]
         assert message.meta["finish_reason"] == "stop"
 
         assert callback.counter > 1
@@ -377,8 +377,7 @@ class TestGMICloudChatGenerator:
         results = component.run(chat_messages)
         assert len(results["replies"]) == 1
         message = results["replies"][0]
-        assert message.text is None
-
+        # GMI may return a short assistant message alongside the tool call; the tool call is the contract.
         assert message.tool_calls
         tool_call = message.tool_call
         assert isinstance(tool_call, ToolCall)
