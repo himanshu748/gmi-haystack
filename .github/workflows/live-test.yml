@@ -1,0 +1,53 @@
+name: Live test against GMI Cloud
+
+# Runs only when someone presses "Run workflow" in the Actions tab.
+# Needs a repository secret named GMI_API_KEY. GitHub masks it in the logs.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GMI_API_KEY: ${{ secrets.GMI_API_KEY }}
+    steps:
+      - name: Check the GMI_API_KEY secret is set
+        run: |
+          if [ -z "$GMI_API_KEY" ]; then
+            echo "::error::Add a repository secret named GMI_API_KEY (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          echo "GMI_API_KEY is set."
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install gmi-haystack and test tools
+        run: pip install -e . pytest pytest-asyncio pytz
+
+      - name: List the chat models this key can use
+        run: |
+          curl -sS --fail-with-body https://api.gmi-serving.com/v1/models \
+            -H "Authorization: Bearer $GMI_API_KEY" \
+            | jq -r '.data[].id' | sort
+
+      - name: "Example: chat with streaming"
+        run: python examples/chat_with_gmi_cloud.py
+
+      - name: "Example: agent with tools"
+        run: python examples/agent_with_tools.py
+
+      - name: "Example: structured output"
+        # Not every model supports response_format, so this step reports but does not fail the run.
+        continue-on-error: true
+        run: python examples/structured_output.py
+
+      - name: Integration tests
+        run: pytest -m integration -v -rA tests
