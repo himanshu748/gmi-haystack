@@ -1,0 +1,96 @@
+name: Kestra + GMI Cloud demo
+
+# Runs Kestra in Docker, loads the two flows in kestra/flows, runs them against GMI Cloud
+# and commits the outputs, logs and screenshots to runs/<run id> on this branch.
+on:
+  push:
+    branches: [kestra-gmi-demo]
+    paths: ["kestra/**", ".github/workflows/kestra-demo.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: kestra-demo
+
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GMI_API_KEY: ${{ secrets.GMI_API_KEY }}
+      KESTRA_USER: admin@example.com
+      KESTRA_PASS: Demo12345!
+      API: http://localhost:8080/api/v1/main
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start Kestra
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GMI_API_KEY:-}" ]; then echo "::warning::GMI_API_KEY secret is not set; GMI calls will fail."; fi
+          key_b64=$(printf '%s' "${GMI_API_KEY:-missing}" | base64 -w0)
+          gh_b64=$(printf '%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$key_b64"
+          echo "::add-mask::$gh_b64"
+          printf 'SECRET_GMI_CLOUD_API_KEY=%s\nSECRET_GITHUB_TOKEN=%s\n' "$key_b64" "$gh_b64" > "$RUNNER_TEMP/kestra.env"
+          docker run -d --name kestra -p 8080:8080 --user=root \
+            --env-file "$RUNNER_TEMP/kestra.env" \
+            -e KESTRA_CONFIGURATION="$(printf 'kestra:\n  server:\n    basic-auth:\n      enabled: true\n      username: %s\n      password: "%s"\n' "$KESTRA_USER" "$KESTRA_PASS")" \
+            -v /var/run/docker.sock:/var/run/docker.sock -v /tmp:/tmp \
+            kestra/kestra:latest server local
+          for i in $(seq 1 90); do
+            if curl -sf -u "$KESTRA_USER:$KESTRA_PASS" "$API/flows/search" > /dev/null; then echo "Kestra is up after $((i*5))s"; break; fi
+            sleep 5
+          done
+          curl -sf -u "$KESTRA_USER:$KESTRA_PASS" "$API/flows/search" > /dev/null || { docker logs kestra | tail -80; exit 1; }
+
+      - name: Load the flows
+        run: |
+          set -euo pipefail
+          for f in kestra/flows/*.yaml; do
+            curl -sS -f -u "$KESTRA_USER:$KESTRA_PASS" -X POST "$API/flows" -H "Content-Type: application/x-yaml" --data-binary @"$f" -o /dev/null
+            echo "loaded $f"
+          done
+
+      - name: Run both flows
+        run: |
+          set -euo pipefail
+          OUT="runs/${GITHUB_RUN_ID}"; mkdir -p "$OUT"; echo "OUT=$OUT" >> "$GITHUB_ENV"
+          curl -s -u "$KESTRA_USER:$KESTRA_PASS" http://localhost:8080/api/v1/configs > "$OUT/kestra-config.json" || true
+          docker image inspect kestra/kestra:latest --format '{{index .Config.Labels "org.opencontainers.image.version"}}' > "$OUT/kestra-image-version.txt" || true
+          chat=$(curl -sS -u "$KESTRA_USER:$KESTRA_PASS" -X POST "$API/executions/company.ai/chat_completion_gmi_cloud?wait=true" \
+            -F 'prompt=In two sentences, what is Kestra and why would someone run its AI tasks on GMI Cloud?' | jq -r .id)
+          notes=$(curl -sS -u "$KESTRA_USER:$KESTRA_PASS" -X POST "$API/executions/company.ai/gmi-cloud-release-notes-from-merged-prs?wait=true" \
+            -F 'repository=kestra-io/plugin-ai' -F 'lookback_days=14' -F 'open_issue=false' | jq -r .id)
+          printf '{"chat":"%s","notes":"%s"}\n' "$chat" "$notes" > "$OUT/ids.json"
+          for name in chat notes; do
+            id=$(jq -r ".$name" "$OUT/ids.json")
+            curl -sS -u "$KESTRA_USER:$KESTRA_PASS" "$API/executions/$id" > "$OUT/$name-execution.json"
+            curl -sS -u "$KESTRA_USER:$KESTRA_PASS" "$API/logs/$id" > "$OUT/$name-logs.json"
+            echo "== $name: $(jq -r .state.current "$OUT/$name-execution.json") in $(jq -r .state.duration "$OUT/$name-execution.json")"
+            jq -r '.taskRunList[]? | "  \(.taskId): \(.state.current) \(.state.duration)"' "$OUT/$name-execution.json"
+          done
+          echo "== chat output"; jq -r '.taskRunList[]? | select(.taskId=="chat_completion") | .outputs.textOutput // .outputs' "$OUT/chat-execution.json"
+          echo "== release notes draft"; jq -r '.[]? | select(.taskId=="log_draft" or .taskId=="nothing_to_draft") | .message' "$OUT/notes-logs.json"
+          echo "== errors"; jq -r '.[]? | select(.level=="ERROR") | "\(.taskId): \(.message)"' "$OUT"/*-logs.json | head -20
+
+      - name: Screenshots
+        continue-on-error: true
+        run: |
+          pip install -q playwright
+          python -m playwright install --with-deps chromium > /dev/null
+          python kestra/screenshots.py "$OUT"
+
+      - name: Commit the results to this branch
+        if: always()
+        run: |
+          set -e
+          [ -n "${OUT:-}" ] && [ -d "$OUT" ] || exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$OUT"
+          git commit -m "kestra demo: results of run ${GITHUB_RUN_ID} [skip ci]" || exit 0
+          git push origin HEAD:kestra-gmi-demo
