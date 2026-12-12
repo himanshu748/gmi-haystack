@@ -56,7 +56,7 @@ with sync_playwright() as p:
     # Chat output: open the Input/Output tab and select the chat_completion task output.
     try:
         page.goto(BASE + f"/ui/main/executions/company.ai/chat_completion_gmi_cloud/{chat_id}/outputs", wait_until="networkidle")
-        page.get_by_text("chat_completion").first.click()
+        page.get_by_text("chat_completion", exact=True).last.click()
         page.wait_for_timeout(1500)
         page.screenshot(path=os.path.join(OUT, "01b-chat-task-output.png"))
         print("ok 01b-chat-task-output")
