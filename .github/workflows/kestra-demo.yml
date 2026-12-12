@@ -70,10 +70,13 @@ jobs:
             id=$(jq -r ".$name" "$OUT/ids.json")
             curl -sS -u "$KESTRA_USER:$KESTRA_PASS" "$API/executions/$id" > "$OUT/$name-execution.json"
             curl -sS -u "$KESTRA_USER:$KESTRA_PASS" "$API/logs/$id" > "$OUT/$name-logs.json"
+            # Kestra 2.0 stores task outputs outside the execution response.
+            curl -sS -u "$KESTRA_USER:$KESTRA_PASS" "$API/outputs/tasks/$id" > "$OUT/$name-task-outputs.json"
             echo "== $name: $(jq -r .state.current "$OUT/$name-execution.json") in $(jq -r .state.duration "$OUT/$name-execution.json")"
             jq -r '.taskRunList[]? | "  \(.taskId): \(.state.current) \(.state.duration)"' "$OUT/$name-execution.json"
           done
-          echo "== chat output"; jq -r '.taskRunList[]? | select(.taskId=="chat_completion") | .outputs.textOutput // .outputs' "$OUT/chat-execution.json"
+          echo "== chat output"; jq -r '.. | objects | select(has("textOutput")) | .textOutput' "$OUT/chat-task-outputs.json" | head -1
+          echo "== raw task outputs"; jq -c . "$OUT"/*-task-outputs.json | head -5
           echo "== release notes draft"; jq -r '.[]? | select(.taskId=="log_draft" or .taskId=="nothing_to_draft") | .message' "$OUT/notes-logs.json"
           echo "== errors"; jq -r '.[]? | select(.level=="ERROR") | "\(.taskId): \(.message)"' "$OUT"/*-logs.json | head -20
 

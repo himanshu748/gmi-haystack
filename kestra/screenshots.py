@@ -57,13 +57,18 @@ with sync_playwright() as p:
     try:
         page.goto(BASE + f"/ui/main/executions/company.ai/chat_completion_gmi_cloud/{chat_id}/outputs", wait_until="networkidle")
         page.get_by_text("chat_completion").first.click()
-        page.wait_for_timeout(1000)
-        page.get_by_text("textOutput").first.click()
         page.wait_for_timeout(1500)
-        page.screenshot(path=os.path.join(OUT, "01b-chat-text-output.png"))
-        print("ok 01b-chat-text-output")
+        page.screenshot(path=os.path.join(OUT, "01b-chat-task-output.png"))
+        print("ok 01b-chat-task-output")
+        try:
+            page.get_by_text("textOutput").first.click()
+            page.wait_for_timeout(1500)
+            page.screenshot(path=os.path.join(OUT, "01c-chat-text-output.png"))
+            print("ok 01c-chat-text-output")
+        except Exception as nested:  # noqa: BLE001
+            print("textOutput row not visible; kept task-output screenshot", nested)
     except Exception as e:  # noqa: BLE001
-        print("failed 01b-chat-text-output", e)
+        print("failed 01b-chat-task-output", e)
     # The execute form, opened from the flow page.
     try:
         page.goto(BASE + "/ui/main/flows/edit/company.ai/gmi-cloud-release-notes-from-merged-prs/overview", wait_until="networkidle")
