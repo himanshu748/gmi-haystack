@@ -49,7 +49,15 @@ jobs:
           get "$api/flows/search" >/dev/null
           version=$(get "$root/configs" | jq -r .version)
           echo "Kestra $version"
-          get -H 'Content-Type: application/x-yaml' --data-binary @flow.yaml "$api/flows" >/dev/null
+          # The blueprint catalog's top-level extend block is not a runtime flow property.
+          sed '/^extend:$/,$d' flow.yaml > runtime.yaml
+          sha256sum runtime.yaml
+          echo "Importing runtime flow without catalog metadata"
+          if ! curl -sS --fail-with-body -u "admin@example.com:$pass" -H 'Content-Type: application/x-yaml' --data-binary @runtime.yaml "$api/flows" > import.json; then
+            jq '{message,errors:[.violations[]?.message]}' import.json | cut -c1-450
+            exit 1
+          fi
+          echo "Flow imported"
           echo '### Kestra #5130 · 0fabd08dfd9b248f772d3afd665ddde34007a252' >> "$GITHUB_STEP_SUMMARY"
           for n in 1 2; do
             get "$api/executions/company.ai/github-release-notes-from-merged-prs?wait=true" \
