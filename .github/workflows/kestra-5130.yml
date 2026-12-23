@@ -1,0 +1,79 @@
+name: Verify Kestra blueprint 5130
+on:
+  push:
+    branches: [kestra-5130-checkpoint-0fabd08]
+    paths: [.github/workflows/kestra-5130.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Verify immutable flow source
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/himanshu748/blueprints/0fabd08dfd9b248f772d3afd665ddde34007a252/flows/github-release-notes-from-merged-prs.yaml -o flow.yaml
+          echo '71a71fdb7e9a74512d30a9d73534809ab093ae95ceb2ea687469851ff6a00088  flow.yaml' | sha256sum -c -
+      - name: Run the same flow twice in one Kestra instance
+        env:
+          MODEL_KEY: ${{ secrets.GMI_API_KEY }}
+          GH_READ: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -n "$MODEL_KEY" || { echo 'Missing GMI_API_KEY'; exit 1; }
+          pass=$(openssl rand -hex 20)
+          echo "::add-mask::$pass"
+          export SECRET_LLM_API_KEY=$(printf %s "$MODEL_KEY" | base64 -w0)
+          export SECRET_GITHUB_TOKEN=$(printf %s "$GH_READ" | base64 -w0)
+          echo "::add-mask::$SECRET_LLM_API_KEY"
+          echo "::add-mask::$SECRET_GITHUB_TOKEN"
+          unset MODEL_KEY GH_READ
+          trap 'docker rm -f kestra >/dev/null 2>&1 || true' EXIT
+          docker run -d --name kestra -p 127.0.0.1:8080:8080 --user=root \
+            -e SECRET_LLM_API_KEY -e SECRET_GITHUB_TOKEN \
+            -e KESTRA_CONFIGURATION="$(printf 'kestra:\n  server:\n    basic-auth:\n      enabled: true\n      username: admin@example.com\n      password: "%s"\n' "$pass")" \
+            kestra/kestra@sha256:69b926bbdb2c926fbb1269eced5925850b996538f15bcc20f6646a860aba16d1 server local
+          unset SECRET_LLM_API_KEY SECRET_GITHUB_TOKEN
+          root=http://127.0.0.1:8080/api/v1
+          api=$root/main
+          get() { curl --max-time 240 -fsS -u "admin@example.com:$pass" "$@"; }
+          for i in $(seq 1 60); do
+            if get "$api/flows/search" >/dev/null 2>&1; then break; fi
+            sleep 4
+          done
+          version=$(get "$root/configs" | jq -r .version)
+          echo "Kestra $version"
+          get -H 'Content-Type: application/x-yaml' --data-binary @flow.yaml "$api/flows" >/dev/null
+          echo '### Kestra #5130 · 0fabd08dfd9b248f772d3afd665ddde34007a252' >> "$GITHUB_STEP_SUMMARY"
+          for n in 1 2; do
+            get "$api/executions/company.ai/github-release-notes-from-merged-prs?wait=true" \
+              -F 'repository=kestra-io/plugin-ai' -F 'lookback_days=14' -F 'open_issue=false' \
+              -F 'base_url=https://api.gmi-serving.com/v1' -F 'model=deepseek-ai/deepseek-v4.1-flash-1017' > start.json
+            id=$(jq -er .id start.json)
+            get "$api/executions/$id" > exec.json
+            jq '{id,flowId,status:.state.current,duration:.state.duration,tasks:[.taskRunList[]|{taskId,status:.state.current}]}' exec.json
+            if ! jq -e '.state.current=="SUCCESS" and .inputs.open_issue==false and any(.taskRunList[]; .taskId=="advance_watermark" and .state.current=="SUCCESS")' exec.json >/dev/null; then
+              get "$api/logs/$id" | jq '[.[]|select(.level=="ERROR")|{taskId, errorCodes:[.message|scan("([A-Za-z0-9]+Exception|HTTP [0-9]{3}|status code: [0-9]{3})")]}]'
+              exit 1
+            fi
+            output() {
+              tid=$(jq -er --arg name "$1" '.taskRunList[]|select(.taskId==$name)|.id' exec.json)
+              get "$api/outputs/tasks/$id/$tid"
+            }
+            output compute_window | jq -e .values > "window$n.json"
+            output merged_prs | jq -e '{count:.size,prs:[.rows[]?.number]}' > "search$n.json"
+            if jq -e '.count>0' "search$n.json" >/dev/null; then
+              output draft_notes | jq -e 'select((.textOutput|length)>0) | {modelName,tokens:.tokenUsage.totalTokenCount,characters:(.textOutput|length)}' > model.json
+            else
+              echo 'null' > model.json
+            fi
+            jq --arg version "$version" --slurpfile w "window$n.json" --slurpfile s "search$n.json" --slurpfile m model.json \
+              '{version,id,flowId,inputs,state:.state.current,duration:.state.duration,window:$w[0],search:$s[0],draft:$m[0],tasks:[.taskRunList[]|{taskId,state:.state.current}]}' exec.json | tee "run$n.json"
+            { echo '~~~json'; cat "run$n.json"; echo '~~~'; } >> "$GITHUB_STEP_SUMMARY"
+            sleep 2
+          done
+          jq -es '.[0].id!=.[1].id and .[0].draft.characters>0 and .[0].window.through==.[1].window.since and
+            all(.[]; (.window.through|fromdateiso8601)==((.window.query_through|fromdateiso8601)+1)) and
+            ((.[0].search.prs + .[1].search.prs) | length==(unique|length))' run1.json run2.json
+          echo 'Verified checkpoint reuse, exclusive upper bounds and no repeated PRs.' | tee -a "$GITHUB_STEP_SUMMARY"
