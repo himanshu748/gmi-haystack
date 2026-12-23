@@ -22,7 +22,7 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$MODEL_KEY" || { echo 'Missing GMI_API_KEY'; exit 1; }
-          pass=$(openssl rand -hex 20)
+          pass="Demo1$(openssl rand -hex 7)!"
           echo "::add-mask::$pass"
           export SECRET_LLM_API_KEY=$(printf %s "$MODEL_KEY" | base64 -w0)
           export SECRET_GITHUB_TOKEN=$(printf %s "$GH_READ" | base64 -w0)
@@ -38,10 +38,15 @@ jobs:
           root=http://127.0.0.1:8080/api/v1
           api=$root/main
           get() { curl --max-time 240 -fsS -u "admin@example.com:$pass" "$@"; }
-          for i in $(seq 1 60); do
+          for i in $(seq 1 22); do
+            if [ "$(docker inspect -f '{{.State.Running}}' kestra)" != true ]; then
+              docker logs kestra 2>&1 | grep -oE '[A-Za-z0-9.]+(Exception|Error)\b' | sort -u || true
+              exit 1
+            fi
             if get "$api/flows/search" >/dev/null 2>&1; then break; fi
             sleep 4
           done
+          get "$api/flows/search" >/dev/null
           version=$(get "$root/configs" | jq -r .version)
           echo "Kestra $version"
           get -H 'Content-Type: application/x-yaml' --data-binary @flow.yaml "$api/flows" >/dev/null
