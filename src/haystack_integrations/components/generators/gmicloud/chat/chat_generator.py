@@ -77,7 +77,7 @@ class GMICloudChatGenerator(OpenAIChatGenerator):
             A callback function that is called when a new token is received from the stream.
             The callback function accepts StreamingChunk as an argument.
         :param api_base_url:
-            The GMI Cloud API base URL. Defaults to `https://api.gmi-serving.com/v1`.
+            The API base URL. Omitting it or passing `None` uses `https://api.gmi-serving.com/v1`.
         :param generation_kwargs:
             Other parameters to use for the model. These parameters are sent directly to the GMI Cloud endpoint.
             Some of the supported parameters:
@@ -107,7 +107,7 @@ class GMICloudChatGenerator(OpenAIChatGenerator):
             api_key=api_key,
             model=model,
             streaming_callback=streaming_callback,
-            api_base_url=api_base_url,
+            api_base_url=GMI_CLOUD_API_BASE_URL if api_base_url is None else api_base_url,
             generation_kwargs=generation_kwargs,
             tools=tools,
             tools_strict=tools_strict,

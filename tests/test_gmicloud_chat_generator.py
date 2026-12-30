@@ -518,6 +518,27 @@ class TestGMICloudChatGenerator:
             assert isinstance(tool_call, ToolCall)
             assert tool_call.tool_name == "weather"
 
+    @pytest.mark.parametrize(
+        "base_url, expected_url",
+        [("null", "https://api.gmi-serving.com/v1/"), ("https://custom.example/v1", "https://custom.example/v1/")],
+    )
+    def test_pipeline_base_url(self, monkeypatch, mock_chat_completion, chat_messages, base_url, expected_url):
+        monkeypatch.setenv("GMI_API_KEY", "test-api-key")
+        monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+        pipeline = Pipeline.loads(f"""
+            components:
+              generator:
+                type: haystack_integrations.components.generators.gmicloud.chat.chat_generator.GMICloudChatGenerator
+                init_parameters:
+                  api_base_url: {base_url}
+            connections: []
+        """)
+        result = pipeline.run({"generator": {"messages": chat_messages}})
+
+        mock_chat_completion.assert_called_once()
+        assert result["generator"]["replies"][0].text == "Hello world!"
+        assert pipeline.get_component("generator").client.base_url == expected_url
+
     def test_serde_in_pipeline(self, monkeypatch):
         """
         Test serialization/deserialization of GMICloudChatGenerator in a Pipeline,
