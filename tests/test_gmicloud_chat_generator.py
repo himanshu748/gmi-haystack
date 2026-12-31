@@ -6,6 +6,7 @@ from unittest.mock import patch
 import pytest
 import pytz
 from haystack import Pipeline
+from haystack.components.generators.chat import OpenAIChatGenerator
 from haystack.components.generators.utils import print_streaming_chunk
 from haystack.dataclasses import ChatMessage, ChatRole, StreamingChunk, ToolCall
 from haystack.tools import Tool, Toolset
@@ -121,6 +122,22 @@ def mock_chat_completion():
 
 
 class TestGMICloudChatGenerator:
+    def test_supported_models(self):
+        assert GMICloudChatGenerator().model in GMICloudChatGenerator.SUPPORTED_MODELS
+        assert GMICloudChatGenerator.SUPPORTED_MODELS is not OpenAIChatGenerator.SUPPORTED_MODELS
+
+    def test_pipeline_accepts_unlisted_model(self, monkeypatch, mock_chat_completion, chat_messages):
+        monkeypatch.setenv("GMI_API_KEY", "test-api-key")
+        model = "example/custom-model"
+        assert model not in GMICloudChatGenerator.SUPPORTED_MODELS
+        pipeline = Pipeline()
+        pipeline.add_component("generator", GMICloudChatGenerator(model=model))
+
+        result = pipeline.run({"generator": {"messages": chat_messages}})
+
+        assert mock_chat_completion.call_args.kwargs["model"] == model
+        assert result["generator"]["replies"][0].text == "Hello world!"
+
     def test_init_default(self, monkeypatch):
         monkeypatch.setenv("ENV_VAR", "test-api-key")
         component = GMICloudChatGenerator(api_key=Secret.from_env_var("ENV_VAR"))
