@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import Any
+from typing import Any, ClassVar
 
 from haystack import component, default_to_dict, logging
 from haystack.components.generators.chat import OpenAIChatGenerator
@@ -50,6 +50,9 @@ class GMICloudChatGenerator(OpenAIChatGenerator):
     print(response["replies"][0].text)
     ```
     """
+
+    SUPPORTED_MODELS: ClassVar[list[str]] = [GMI_CLOUD_DEFAULT_MODEL]
+    """Non-exhaustive model hints. Other GMI Cloud model IDs can be passed via `model`."""
 
     def __init__(
         self,
